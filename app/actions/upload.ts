@@ -1,7 +1,6 @@
 'use server';
 import { createClient } from '@/lib/supabase/server';
 import { ai } from '@/lib/gemini';
-import { PDFParse } from 'pdf-parse';
 import { chunkText } from '@/lib/chunking';
 import { getFriendlyErrorMessage } from '@/lib/errorHandler';
 import { revalidatePath } from 'next/cache';
@@ -13,10 +12,16 @@ const STORAGE_BUCKET = 'documents';
 // Allowed file extensions (secondary check; content signature is primary)
 const ALLOWED_EXTENSIONS = ['.pdf', '.txt', '.md'];
 
+function ensureDomMatrixForPdfParse() {
+  if (typeof globalThis.DOMMatrix === 'undefined') {
+    (globalThis as unknown as Record<string, unknown>).DOMMatrix = class DOMMatrix {};
+  }
+}
+
 /**
  * Validates actual file content signatures to prevent MIME type spoofing.
- * - PDF: checks for %PDF- magic header bytes
- * - TXT/MD: validates UTF-8 decodability
+ * PDF: checks for %PDF- magic header bytes
+ * TXT/MD: validates UTF-8 decodability
  */
 function validateFileContent(fileName: string, arrayBuffer: ArrayBuffer): void {
   const ext = fileName.toLowerCase().slice(fileName.lastIndexOf('.'));
@@ -79,6 +84,8 @@ export async function uploadDocument(
 
     const fileExt = file.name.toLowerCase().slice(file.name.lastIndexOf('.'));
     if (fileExt === '.pdf') {
+      ensureDomMatrixForPdfParse();
+      const { PDFParse } = await import('pdf-parse');
       const parser = new PDFParse({ data: new Uint8Array(arrayBuffer.slice(0)) });
       try {
         const result = await parser.getText();
@@ -208,7 +215,10 @@ export async function buildDocumentIndex(documentId: string) {
 
     // Insert all chunks into `document_chunks` table
     if (rows.length > 0) {
-      await supabase.from('document_chunks').insert(rows);
+      const { error: insertError } = await supabase.from('document_chunks').insert(rows);
+      if (insertError) {
+        throw new Error(`Failed to insert document chunks: ${insertError.message}`);
+      }
     }
 
     // update status to 'completed'
