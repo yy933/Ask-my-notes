@@ -4,6 +4,7 @@ import { ai } from '@/lib/gemini';
 import { chunkText } from '@/lib/chunking';
 import { getFriendlyErrorMessage } from '@/lib/errorHandler';
 import { revalidatePath } from 'next/cache';
+import { extractTextFromFile } from '@/lib/extract-text';
 
 const MAX_FILE_SIZE = 3 * 1024 * 1024; // 3 MB
 const EMBEDDING_MODEL = 'gemini-embedding-001';
@@ -11,12 +12,6 @@ const STORAGE_BUCKET = 'documents';
 
 // Allowed file extensions (secondary check; content signature is primary)
 const ALLOWED_EXTENSIONS = ['.pdf', '.txt', '.md'];
-
-function ensureDomMatrixForPdfParse() {
-  if (typeof globalThis.DOMMatrix === 'undefined') {
-    (globalThis as unknown as Record<string, unknown>).DOMMatrix = class DOMMatrix {};
-  }
-}
 
 /**
  * Validates actual file content signatures to prevent MIME type spoofing.
@@ -79,25 +74,8 @@ export async function uploadDocument(
     // Validate actual file content (not just client-provided MIME type / extension)
     validateFileContent(file.name, arrayBuffer);
 
-    // 2. Read file content based on its type (PDF or TXT) and extract raw text with parser
-    let rawText = '';
-
-    const fileExt = file.name.toLowerCase().slice(file.name.lastIndexOf('.'));
-    if (fileExt === '.pdf') {
-      ensureDomMatrixForPdfParse();
-      const { PDFParse } = await import('pdf-parse');
-      const parser = new PDFParse({ data: new Uint8Array(arrayBuffer.slice(0)) });
-      try {
-        const result = await parser.getText();
-        rawText = result.text;
-      } finally {
-        await parser.destroy();
-      }
-    } else if (fileExt === '.txt' || fileExt === '.md') {
-      rawText = Buffer.from(arrayBuffer).toString('utf-8');
-    } else {
-      throw new Error('Unsupported file format. Only .txt, .pdf, and .md files are supported.');
-    }
+    // 2. Extract raw text via dedicated parser module
+    const rawText = await extractTextFromFile(file.name, arrayBuffer);
 
     if (!rawText.trim()) throw new Error('File content is empty');
 
@@ -115,7 +93,7 @@ export async function uploadDocument(
       throw new Error(`Failed to create document record: ${storageError?.message}`);
     uploadedStoragePath = storageData.path;
 
-    // 3. write data into documents table
+    // 4. write data into documents table
     const { data: docData, error: docError } = await supabase
       .from('documents')
       .insert({
