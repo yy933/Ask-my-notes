@@ -261,9 +261,6 @@ To protect user documents and vector embeddings in a multi-tenant environment, t
 
 ## Continuous Integration & Testing
 
-[![CI](https://github.com/yy933/Ask-my-notes/actions/workflows/ci.yml/badge.svg)](https://github.com/yy933/Ask-my-notes/actions/workflows/ci.yml)
-[![Playwright Tests](https://github.com/yy933/Ask-my-notes/actions/workflows/playwright.yml/badge.svg)](https://github.com/yy933/Ask-my-notes/actions/workflows/playwright.yml)
-
 ### Test layers
 
 | Layer                      | Tooling                 | Needs secrets?        | What it covers                                                                                                                                                                                                                                            |
