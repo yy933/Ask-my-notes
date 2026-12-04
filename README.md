@@ -29,7 +29,147 @@ Two core features build the Ask My Notes experience:
 
 ## System Architecture Diagram
 
-![System architecture diagram](/public/System%20architecture%20diagram.svg)
+### 1. High-Level System Architecture
+
+```mermaid
+graph TD
+    %% === CLIENT ===
+    subgraph Client["🌐 Client (Browser)"]
+        UI[Next.js App Router Pages & React Components]
+        UI --> UI1["Landing / Login / Register"]
+        UI --> UI2["Chat UI with Source Citations"]
+        UI --> UI3["Document Library & Upload"]
+    end
+
+    %% === NEXT.JS SERVER LAYER ===
+    subgraph NextJS["⚡ Next.js Server Layer"]
+        subgraph API["API Routes"]
+            ChatAPI[app/api/chat/route.ts]
+        end
+        subgraph Actions["Server Actions ('use server')"]
+            UploadAction[app/actions/upload.ts]
+            AuthAction[app/actions/auth.ts]
+            DeleteAction[deleteDocuments]
+        end
+        subgraph Middleware["Middleware"]
+            AuthGuard[middleware.ts - Route Protection]
+        end
+    end
+
+    %% === LIB LAYER ===
+    subgraph Lib["📦 Lib Layer (Pure TypeScript)"]
+        Chunking[lib/chunking.ts]
+        Retrieval[lib/retrieval.ts]
+        ExtractText[lib/extract-text.ts]
+        GeminiClient[lib/gemini.ts]
+        SupabaseClients[lib/supabase/]
+        Utils[lib/utils.ts]
+    end
+
+    %% === EXTERNAL AI ===
+    subgraph Gemini["🤖 Google Gemini API"]
+        Embedding["Embeddings: gemini-embedding-001"]
+        Chat["Chat: gemini-3.1-flash-lite"]
+    end
+
+    %% === SUPABASE ===
+    subgraph Supabase["☁️ Supabase Platform"]
+        subgraph AuthSub["Supabase Auth"]
+            Auth["Auth: Email + Google OAuth"]
+        end
+        subgraph DB["PostgreSQL + pgvector"]
+            Documents[(documents table)]
+            Chunks[(document_chunks table)]
+            RPC["match_documents() RPC"]
+            HNSW[HNSW Vector Index]
+            RLS[Row Level Security Policies]
+        end
+        subgraph Storage["Supabase Storage"]
+            Bucket[(documents bucket)]
+        end
+    end
+
+    %% === CONNECTIONS ===
+    UI -->|HTTP Request| ChatAPI
+    UI -->|Server Action| UploadAction
+    UI -->|Server Action| AuthAction
+
+    ChatAPI -->|verify session| Auth
+    ChatAPI -->|validate body| Zod[(Zod Validation)]
+    ChatAPI -->|retrieve context| Retrieval
+    Retrieval -->|embed query| Embedding
+    Retrieval -->|vector search| RPC
+
+    UploadAction -->|validate file| UploadAction
+    UploadAction -->|extract text| ExtractText
+    UploadAction -->|store file| Bucket
+    UploadAction -->|insert record| Documents
+
+    BuildIndex["buildIndex()"] -->|chunk text| Chunking
+    BuildIndex -->|generate embeddings| Embedding
+    BuildIndex -->|insert chunks| Chunks
+    BuildIndex -->|update status| Documents
+
+    RPC -->|cosine similarity| HNSW
+    RPC -->|filter user_id| RLS
+
+    ChatAPI -->|stream NDJSON| UI
+
+    %% === STYLING ===
+    classDef client fill:#e1f5fe,stroke:#01579b,stroke-width:2px
+    classDef nextjs fill:#fff3e0,stroke:#e65100,stroke-width:2px
+    classDef lib fill:#f3e5f5,stroke:#4a148c,stroke-width:2px
+    classDef ai fill:#e8f5e9,stroke:#1b5e20,stroke-width:2px
+    classDef supabase fill:#fce4ec,stroke:#880e4f,stroke-width:2px
+
+    class UI,UI1,UI2,UI3 client
+    class ChatAPI,UploadAction,AuthAction,DeleteAction,AuthGuard nextjs
+    class Chunking,Retrieval,ExtractText,GeminiClient,SupabaseClients,Utils lib
+    class Embedding,Chat ai
+    class Auth,Documents,Chunks,RPC,HNSW,RLS,Bucket supabase
+```
+
+### 2. Document Ingestion Flow (Upload → Index)
+
+```mermaid
+flowchart TD
+    A["User uploads .txt / .pdf / .md"] --> B["UploadDocument Server Action"]
+    B --> C{"Auth Check via Supabase"}
+    C -->|Unauthorized| D["Return Error: Unauthorized"]
+    C -->|Authorized| E["Validate File"]
+    E -->|"Invalid ext / magic bytes / >3MB"| F["Return Validation Error"]
+    E -->|Valid| G["Extract Text: unpdf / UTF-8"]
+    G --> H["Upload to Supabase Storage at ${user.id}/..."]
+    H --> I["Insert documents record: status = pending"]
+    I --> J["User clicks 'Feed the chatbot'"]
+    J --> K["buildIndex Server Action"]
+    K --> L["chunkText: 500 chars, 50 overlap"]
+    L --> M["Gemini: generate 768-dim embedding per chunk"]
+    M --> N["Insert into document_chunks with vector(768)"]
+    N --> O["Update documents.status: completed / failed"]
+    O --> P["Document ready for chat"]
+```
+
+### 3. RAG Chat Flow (Question → Cited Answer)
+
+```mermaid
+flowchart TD
+    A["User uploads .txt / .pdf / .md"] --> B["UploadDocument Server Action"]
+    B --> C{"Auth Check via Supabase"}
+    C -->|Unauthorized| D["Return Error: Unauthorized"]
+    C -->|Authorized| E["Validate File"]
+    E -->|"Invalid ext / magic bytes / >3MB"| F["Return Validation Error"]
+    E -->|Valid| G["Extract Text: unpdf / UTF-8"]
+    G --> H["Upload to Supabase Storage at ${user.id}/..."]
+    H --> I["Insert documents record: status = pending"]
+    I --> J["User clicks 'Feed the chatbot'"]
+    J --> K["buildIndex Server Action"]
+    K --> L["chunkText: 500 chars, 50 overlap"]
+    L --> M["Gemini: generate 768-dim embedding per chunk"]
+    M --> N["Insert into document_chunks with vector(768)"]
+    N --> O["Update documents.status: completed / failed"]
+    O --> P["Document ready for chat"]
+```
 
 ## Tech Stack & Architectural Decisions
 
