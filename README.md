@@ -4,6 +4,22 @@ An AI-powered search & chat engine for your private docs, built with Next.js, Su
 
 ## Live Demo
 
+### Home
+
+![Demo-home](/public/demo/demo-home.png)
+
+### Upload documents
+
+![Demo-upload](/public/demo/demo-upload.png)
+
+### Documents list
+
+![Demo-documents](/public/demo/demo-documents.png)
+
+### Chatbot
+
+![Demo-chat](/public/demo/demo-chat.png)
+
 ## Key Feature
 
 Two core features build the Ask My Notes experience:
