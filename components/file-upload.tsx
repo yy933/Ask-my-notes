@@ -19,7 +19,7 @@ export default function FileUpload() {
   return (
     <Card className="mx-auto mt-8 w-full max-w-md">
       <CardHeader>
-        <CardTitle>Only allow .txt or .pdf files (Max: 3MB).</CardTitle>
+        <CardTitle>Only allow .txt, .pdf, and .md files (Max: 3MB).</CardTitle>
       </CardHeader>
       <CardContent>
         <form
