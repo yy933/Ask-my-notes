@@ -214,52 +214,14 @@ To ensure full type safety with Supabase Client queries, generate TypeScript typ
 npx supabase gen types typescript --project-id <your-project-ref-id> > types/database.ts
 ```
 
-## Testing
+## Testing & Continuous Integration
 
-This project employs **End-to-End (E2E) Testing** using [Playwright](https://playwright.dev/) to guarantee reliability across document ingestion, vector retrieval, and the conversational RAG pipeline.
+Tests are layered so that each risk is caught by the smallest and fastest test that can catch it.
+The full test strategy, risk analysis, and test cases are documented in [`docs/testing/`](./docs/testing):
 
-### E2E Integration Suite (Playwright)
-
-The E2E suite verifies the critical "Happy Path" of the application, simulating real user interactions with the Next.js frontend, Server/Client Action state processing, Gemini Embedding & LLM generation, and Supabase Vector Database persistence.
-
-#### Verified Scenarios
-
-- **File Upload & Validation:** Ensures `.pdf` and `.txt` files pass validation constraints (e.g., file size limits, MIME types).
-- **Ingestion Pipeline:** Verifies full action execution including text extraction, chunking, and vector generation.
-- **RAG Chatbot & Streaming Response:**
-  - Simulates user queries in the Chat UI (built with React 19 `useActionState` and custom hooks).
-  - Verifies real-time `ReadableStream` response streaming (typewriter effect).
-  - Validates that Supabase vector retrieval correctly supplies context and dynamically renders interactive **Source Badges** (`[Source X]`) in the UI.
-- **Async Feedback & UI State:** Ensures proper loading indicators (`isPending`) and dynamic button/textarea disabling states.
-
-### 🚀 Running Tests Locally
-
-Before running E2E tests, ensure your local development server is running and your `.env.local` contains valid Supabase and Gemini credentials.
-
-```bash
-# Option 1: Run tests with Playwright Interactive UI Mode (Recommended for debugging)
-npx playwright test --ui
-
-# Option 2: Run tests in headless mode (Command line)
-npx playwright test
-
-# Option 3: View HTML execution and trace reports
-npx playwright show-report
-```
-
-> Note: _Playwright is pre-configured with auto-waiting mechanism to seamlessly accommodate non-blocking Gemini API embedding latencies (up to 15s timeout tolerance per transaction)._
-
-## Engineering & AI-Assisted Workflow
-
-### Security & Multi-Tenant Data Isolation
-
-To protect user documents and vector embeddings in a multi-tenant environment, this project implements a defense-in-depth security model validated through AI-assisted security auditing ([Cline](https://cline.bot/)) and automated integration tests:
-
-- **Strict Row Level Security (RLS):** Audited database migrations to revoke legacy permissive policies (`USING (true)`) and enforce strict user-scoped RLS (`auth.uid() = user_id`) across PostgreSQL tables (`documents`, `document_chunks`) and Supabase Storage buckets.
-- **Server-Side Ownership Enforcement (IDOR Prevention):** Centralized document indexing (`buildDocumentIndex`) and single/batch deletion into authenticated Server Actions that explicitly verify `doc.user_id === user.id` before mutating records or storage objects.
-- **API Boundary & Input Hardening:** Enforced explicit `supabase.auth.getUser()` checks and Zod schema validation at the `/api/chat` route handler, validated server-side file signatures/sizes on upload, and sanitized error responses to prevent internal stack trace leaks.
-
-## Continuous Integration & Testing
+- [Test plan](./docs/testing/test-plan.md): scope, strategy, environments, entry/exit criteria, known limitations
+- [Test cases](./docs/testing/test-cases.md): automated and manual/exploratory cases, mapped to the tests that cover them
+- [Bug report example](./docs/testing/bug-report-example.md): a real bug found while writing the tests
 
 ### Test layers
 
@@ -267,8 +229,22 @@ To protect user documents and vector embeddings in a multi-tenant environment, t
 | -------------------------- | ----------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Unit tests**             | Vitest                  | No                    | Chat route (401, input validation, NDJSON streaming, source merging, error sanitization), vector retrieval, and the upload / index / delete Server Actions (file validation, ownership checks, cleanup). Supabase, Gemini, and the PDF parser are mocked. |
 | **Database contract test** | Playwright (no browser) | Test project          | The `match_documents` SQL function: similarity threshold, result limit, ordering, and per-user filtering. Uses hand-made vectors, so it is deterministic and does not call Gemini.                                                                        |
-| **E2E tests (mocked AI)**  | Playwright              | Test project          | Login, upload, the chat UI against a mocked stream, and multi-tenant data isolation with two users on three browsers.                                                                                                                                     |
+| **E2E tests (mocked AI)**  | Playwright              | Test project          | Login, upload, the chat UI against a mocked stream, and multi-tenant data isolation with two users on three browsers (Chromium, Firefox, WebKit).                                                                                                         |
 | **Real-AI smoke test**     | Playwright (Chromium)   | Test project + Gemini | One run through embedding, retrieval, streaming answer, and source badges. Runs on `main` only.                                                                                                                                                           |
+| **Manual / exploratory**   | Human                   | Test project          | Layout on small screens, unusual operation orders, session handling. Charters are listed in the test cases document.                                                                                                                                      |
+
+### What is verified
+
+| Scenario                                                                                             | Where it is tested             |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Unauthenticated requests are rejected                                                                | Unit (chat route)              |
+| Upload validation: size limit, file extension vs. content, UTF-8 validity, cleanup when a step fails | Unit (Server Actions)          |
+| Users can only index or delete their own documents (batch delete is all-or-nothing)                  | Unit (Server Actions)          |
+| Vector search: threshold, limit, ordering, per-user filtering                                        | Database contract test         |
+| Chat streaming, source badges, error sanitization                                                    | Unit (chat route), E2E         |
+| Login → upload → ask a question, with loading and disabled states                                    | E2E                            |
+| One user can never see another user's documents or answers                                           | E2E (two users), contract test |
+| Real embedding and generation still work end to end                                                  | Real-AI smoke test             |
 
 ### Workflows
 
@@ -291,6 +267,10 @@ Both workflows run on every push and pull request to `main`.
 - **Guard against a stale build.** `NEXT_PUBLIC_*` values are inlined at build time. The Playwright setup fails if the app's auth cookie belongs to a different Supabase project than the one in the environment, and `reuseExistingServer` is off so a leftover server is never reused.
 - **Secrets stay in GitHub Secrets.** No keys are committed, and each job has a timeout. The Playwright report is uploaded as an artifact (30-day retention) for debugging.
 
+<!-- Add this bullet to "Design decisions" once branch protection is enabled:
+- **Merge gate.** `main` is protected: the CI and Playwright checks must pass before merging.
+-->
+
 ### Running the tests locally
 
 ```bash
@@ -298,7 +278,11 @@ npm run typecheck       # generate Next.js route types, then tsc --noEmit
 npm run lint            # ESLint
 npm run test            # unit tests (no network or keys needed)
 npx playwright test     # database contract + E2E tests (needs the test environment below)
+npx playwright test --ui          # interactive UI mode, useful for debugging
+npx playwright show-report        # open the HTML report of the last run
 ```
+
+Playwright's auto-waiting absorbs the latency of non-blocking embedding calls (up to 15 s per transaction in the real-AI test).
 
 **E2E test environment (one-time setup)**
 
@@ -306,9 +290,9 @@ npx playwright test     # database contract + E2E tests (needs the test environm
 2. Apply the schema: `npx supabase link --project-ref <test-project-ref>`, then `npx supabase db push`.
 3. In the test project's Auth settings, enable email sign-in and turn off email confirmation. Add `http://localhost:3000` to the redirect URLs.
 4. Create two test users (User A and User B) with auto-confirm, using credentials different from any other environment.
-5. Create `.env.test.local` (git-ignored) with these variables:
+5. Create `.env.test.local` (git-ignored) with these variables. They must be the **test** project's values; never put production keys in this file.
 
-```
+   ```
    NEXT_PUBLIC_SUPABASE_URL=
    NEXT_PUBLIC_SUPABASE_ANON_KEY=
    SUPABASE_SERVICE_ROLE_KEY=
@@ -317,15 +301,32 @@ npx playwright test     # database contract + E2E tests (needs the test environm
    TEST_USER_PASSWORD=
    TEST_USER_B_EMAIL=
    TEST_USER_B_PASSWORD=
-```
-
-These must be the **test** project's values. Never put production keys in this file.
+   ```
 
 The first local E2E run builds the app with these variables, so it takes a little longer.
 
-<!-- Add this bullet to "Design decisions" once branch protection is enabled:
-- **Merge gate.** `main` is protected: the CI and Playwright checks must pass before merging.
--->
+### Adding a test
+
+1. Pick the lowest layer that can catch the failure (see the table above). Pure logic and authorization checks belong in unit tests; SQL behavior in the contract test; browser behavior in E2E.
+2. Create the data the test needs inside the test and remove it afterwards.
+3. Add or update the matching row in [`docs/testing/test-cases.md`](./docs/testing/test-cases.md).
+4. Run `npm run typecheck`, `npm run lint`, and `npm run test`. Run `npx playwright test` when authentication, upload, ingestion, or chat changes.
+
+### Known limitations
+
+- Mobile layouts are checked by resizing the browser, not on physical devices.
+- The real-AI smoke test runs on Chromium only.
+- Answer quality is not evaluated; tests verify streaming, sources, and error handling, not wording.
+
+## Engineering & AI-Assisted Workflow
+
+### Security & Multi-Tenant Data Isolation
+
+To protect user documents and vector embeddings in a multi-tenant environment, this project implements a defense-in-depth security model, reviewed with AI assistance ([Cline](https://cline.bot/)) and verified by automated unit and E2E tests. Every AI-suggested change was reviewed and verified by the author.
+
+- **Strict Row Level Security (RLS):** Audited database migrations to revoke legacy permissive policies (`USING (true)`) and enforce strict user-scoped RLS (`auth.uid() = user_id`) across PostgreSQL tables (`documents`, `document_chunks`) and Supabase Storage buckets.
+- **Server-Side Ownership Enforcement (IDOR Prevention):** Centralized document indexing (`buildDocumentIndex`) and single/batch deletion into authenticated Server Actions that explicitly verify `doc.user_id === user.id` before mutating records or storage objects.
+- **API Boundary & Input Hardening:** Enforced explicit `supabase.auth.getUser()` checks and Zod schema validation at the `/api/chat` route handler, validated server-side file signatures, sizes, and text encoding on upload, and sanitized error responses to prevent internal stack trace leaks.
 
 ## Development Roadmap (Completed Checklist)
 
