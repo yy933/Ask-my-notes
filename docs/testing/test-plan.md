@@ -4,7 +4,7 @@
 | ------------------ | ----------------------------------------------------------------- |
 | Product            | Ask-my-notes: upload notes and ask questions about them using RAG |
 | Document version   | 1.0                                                               |
-| Last updated       | 2026 / 12 / 17                                                    |
+| Last updated       | (fill in date)                                                    |
 | Related test cases | [test-cases.md](./test-cases.md)                                  |
 
 ## 1. Purpose
@@ -46,6 +46,18 @@ Principle: **use the smallest and fastest layer that can catch the risk.** Lower
 | Real-AI smoke test           | Playwright (Chromium)   | One full pass of embedding → retrieval → streamed answer → source badges | Slow and costs money, so only one test runs, and only on `main`                                                             |
 | Manual / exploratory testing | Human                   | Layout, unusual operation orders, multiple devices, UI details           | Not every operation order can be scripted in advance; used to find problems nobody thought of                               |
 
+### 3.1 Where the tests live
+
+| Location                                                                               | Contents                                                                        | Layer                                                    |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `__tests__/unit/`                                                                      | `chat-route.test.ts`, `document-actions.test.ts`, `retrieval-search.test.ts`    | Unit (Vitest). Every external service is mocked          |
+| `e2e/auth.setup.ts`                                                                    | Signs in once, saves the session, and runs the environment guard                | Playwright setup (not a test case)                       |
+| `e2e/auth.spec.ts`, `file-upload.spec.ts`, `chat.ui.spec.ts`, `data-isolation.spec.ts` | Sign-in, upload, chat UI with a mocked stream, data isolation between two users | E2E (Playwright, three browsers)                         |
+| `e2e/vector-search-contract.spec.ts`                                                   | `match_documents` against the real test database, no browser                    | Database contract test (the only integration-level test) |
+| `e2e/chat.real.spec.ts`                                                                | One run with real Gemini                                                        | Real-AI smoke test                                       |
+
+**A note on terminology.** The tests in `__tests__/unit/` call route handlers and Server Actions directly, so each one exercises several modules together. They are still treated as unit tests because every external boundary (Supabase, Gemini, PDF parsing, `next/cache`) is mocked: they are fast, deterministic, and need no network or keys. The contract test is the integration-level test, because it talks to a real database.
+
 ## 4. Test environment
 
 | Item                 | Setting                                                                                                              |
@@ -63,20 +75,21 @@ Principle: **use the smallest and fastest layer that can catch the risk.** Lower
 
 - Tests create the data they need and do not depend on pre-existing data.
 - The contract test uses 768-dimension unit vectors that only use the first two dimensions, so cosine similarity is easy to reason about.
-- Data is named with a per-run timestamp and deleted afterwards so tests do not affect each other.
+- The contract test seeds its data with a per-run timestamp and deletes it afterwards, so it does not affect other tests.
+- The data-isolation E2E test uploads a file whose name contains the browser project name and a timestamp, and deletes it in a `finally` block. The upload E2E test uploads a small file with a fixed name and does not remove it (see section 10).
 - E2E tests share one test project and fixed accounts, so they run serially and in-progress runs are not cancelled.
 
 ## 6. Risks and priorities
 
-| Priority | Risk                                                   | Impact                            | Covered by                     |
-| -------- | ------------------------------------------------------ | --------------------------------- | ------------------------------ |
-| High     | A user sees another user's documents or search results | Data leak                         | RET-02, OWN-01, E2E-02, MAN-05 |
-| High     | Unauthenticated calls to the API                       | Unauthorized access               | AUTH-01                        |
-| High     | Tests connect to the production database               | Damage to real data               | Environment guard (section 4)  |
-| Medium   | Upload validation fails (size, encoding, fake files)   | Bad data, parsing errors          | UP-02, UP-03, UP-04            |
-| Medium   | Wrong retrieval results (threshold, ordering, limit)   | Irrelevant answers                | RET-01                         |
-| Medium   | Main flow breaks in a specific browser or device       | Some users cannot use the product | E2E-01, MAN-01                 |
-| Low      | Layout and detail issues                               | User experience                   | MAN-02 to MAN-04               |
+| Priority | Risk                                                   | Impact                            | Covered by                      |
+| -------- | ------------------------------------------------------ | --------------------------------- | ------------------------------- |
+| High     | A user sees another user's documents or search results | Data leak                         | RET-02, OWN-01, E2E-02, MAN-05  |
+| High     | Unauthenticated calls to the API                       | Unauthorized access               | AUTH-01                         |
+| High     | Tests connect to the production database               | Damage to real data               | Environment guard (section 4)   |
+| Medium   | Upload validation fails (size, encoding, fake files)   | Bad data, parsing errors          | UP-02, UP-03, UP-04             |
+| Medium   | Wrong retrieval results (threshold, ordering, limit)   | Irrelevant answers                | RET-01, RET-03                  |
+| Medium   | Main flow breaks in a specific browser or device       | Some users cannot use the product | UP-05, CHAT-02, CHAT-03, MAN-01 |
+| Low      | Layout and detail issues                               | User experience                   | MAN-02 to MAN-04                |
 
 ## 7. Entry and exit criteria
 
@@ -109,3 +122,7 @@ Principle: **use the smallest and fastest layer that can catch the risk.** Lower
 - E2E tests share one test project, so they must run serially, which makes runs longer.
 - There is no automated visual regression testing.
 - There is no mechanism for evaluating answer quality.
+- No single automated test drives the full UI path of uploading a document, waiting for indexing, and then asking about it. The pieces are covered separately (UP-05, CHAT-02 to CHAT-05), and the real-AI test seeds its own data.
+- Documents uploaded by the upload E2E test are not cleaned up, so the test account accumulates files over time.
+- The data-isolation E2E test checks one direction only (User B's file is not visible to User A) and only in the document list. Chat answers are not checked at E2E level; retrieval isolation is covered by the contract test (RET-02).
+- Row Level Security is verified only indirectly. No test queries the database or storage as User A with the public key to confirm that User B's rows and files are rejected.

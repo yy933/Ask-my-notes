@@ -216,6 +216,9 @@ npx supabase gen types typescript --project-id <your-project-ref-id> > types/dat
 
 ## Testing & Continuous Integration
 
+[![CI](https://github.com/yy933/Ask-my-notes/actions/workflows/ci.yml/badge.svg)](https://github.com/yy933/Ask-my-notes/actions/workflows/ci.yml)
+[![Playwright Tests](https://github.com/yy933/Ask-my-notes/actions/workflows/playwright.yml/badge.svg)](https://github.com/yy933/Ask-my-notes/actions/workflows/playwright.yml)
+
 Tests are layered so that each risk is caught by the smallest and fastest test that can catch it.
 The full test strategy, risk analysis, and test cases are documented in [`docs/testing/`](./docs/testing):
 
@@ -235,16 +238,19 @@ The full test strategy, risk analysis, and test cases are documented in [`docs/t
 
 ### What is verified
 
-| Scenario                                                                                             | Where it is tested             |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------ |
-| Unauthenticated requests are rejected                                                                | Unit (chat route)              |
-| Upload validation: size limit, file extension vs. content, UTF-8 validity, cleanup when a step fails | Unit (Server Actions)          |
-| Users can only index or delete their own documents (batch delete is all-or-nothing)                  | Unit (Server Actions)          |
-| Vector search: threshold, limit, ordering, per-user filtering                                        | Database contract test         |
-| Chat streaming, source badges, error sanitization                                                    | Unit (chat route), E2E         |
-| Login → upload → ask a question, with loading and disabled states                                    | E2E                            |
-| One user can never see another user's documents or answers                                           | E2E (two users), contract test |
-| Real embedding and generation still work end to end                                                  | Real-AI smoke test             |
+| Scenario                                                                                             | Where it is tested     |
+| ---------------------------------------------------------------------------------------------------- | ---------------------- |
+| Unauthenticated requests are rejected                                                                | Unit (chat route)      |
+| Upload validation: size limit, file extension vs. content, UTF-8 validity, cleanup when a step fails | Unit (Server Actions)  |
+| Users can only index or delete their own documents (batch delete is all-or-nothing)                  | Unit (Server Actions)  |
+| Vector search: threshold, limit, ordering, per-user filtering                                        | Database contract test |
+| Chat streaming, source badges, error sanitization                                                    | Unit (chat route), E2E |
+| Upload of a small text file shows a success message                                                  | E2E                    |
+| Chat UI against a mocked stream: thinking indicator, streamed text, source badges, error messages    | E2E                    |
+| One user cannot see another user's documents in the list                                             | E2E (two users)        |
+| One user's search never returns another user's chunks                                                | Database contract test |
+| Sign-in succeeds with valid credentials and shows an error for invalid ones                          | E2E                    |
+| Real embedding and generation still work end to end                                                  | Real-AI smoke test     |
 
 ### Workflows
 
