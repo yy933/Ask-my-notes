@@ -1,6 +1,14 @@
 import { test, expect } from '@playwright/test';
 
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} must be set`);
+  return value;
+}
+
 test.describe('Email & Password Authentication Flow', () => {
+  const email = requireEnv('TEST_USER_EMAIL');
+  const password = requireEnv('TEST_USER_PASSWORD');
   test('should show validation error with invalid credentials', async ({ page }) => {
     // 1. Navigate to login page
     await page.goto('/login');
@@ -22,8 +30,8 @@ test.describe('Email & Password Authentication Flow', () => {
     await page.goto('/login');
 
     // 2. Fill in test email and password
-    await page.fill('input[type="email"]', process.env.TEST_USER_EMAIL || 'test@example.com');
-    await page.fill('input[type="password"]', process.env.TEST_USER_PASSWORD || 'password123');
+    await page.fill('input[type="email"]', email);
+    await page.fill('input[type="password"]', password);
 
     // 3. Click login button and waiting for redirect
     await Promise.all([
