@@ -4,11 +4,10 @@ Bugs found while writing and running the tests for Ask-my-notes. They also illus
 
 ## Index
 
-| ID                                                                               | Title                                                            | Severity | Priority      | Status | Found by                                 | Regression test |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------- | ------------- | ------ | ---------------------------------------- | --------------- |
-| [BUG-001](#bug-001-text-files-containing-invalid-utf-8-bytes-are-accepted)       | Text files containing invalid UTF-8 bytes are accepted           | Medium   | High          | Fixed  | Writing a unit test (UP-03)              | UP-03           |
-| [BUG-002](#bug-002-invalid-chat-request-returns-the-error-message-object-object) | Invalid chat request returns the error message `[object Object]` | Low      | Low           | Fixed  | Writing a unit test for input validation | CHAT-06         |
-| [BUG-003](#bug-003-unreadable-pdfs-are-reported-as-unsupported-format)           | Unreadable PDFs are reported as "Unsupported format"             | Low      | To be decided | Open   | Failing unit test during a refactor      | UP-07 (partly)  |
+| ID                                                                               | Title                                                            | Severity | Priority | Status | Found by                                 | Regression test |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------- | -------- | ------ | ---------------------------------------- | --------------- |
+| [BUG-001](#bug-001-text-files-containing-invalid-utf-8-bytes-are-accepted)       | Text files containing invalid UTF-8 bytes are accepted           | Medium   | High     | Fixed  | Writing a unit test (UP-03)              | UP-03           |
+| [BUG-002](#bug-002-invalid-chat-request-returns-the-error-message-object-object) | Invalid chat request returns the error message `[object Object]` | Low      | Low      | Fixed  | Writing a unit test for input validation | CHAT-06         |
 
 ---
 
@@ -62,8 +61,20 @@ Writing the expected result requires deciding whether the behavior is a requirem
 
 ### Steps to reproduce
 
-1. Sign in (or mock a signed-in user in the unit test).
-2. Send `POST /api/chat` with a body that fails schema validation (for example, a missing or malformed field).
+Run these steps on the version before the fix, against the test environment (never production).
+
+1. Start the app and sign in with a test account.
+2. Open the browser's DevTools console and run:
+
+   ```js
+   fetch('/api/chat', {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json' },
+     body: JSON.stringify({}), // a body that fails schema validation
+   }).then((r) => r.json().then((body) => console.log(r.status, body)));
+   ```
+
+   The browser sends the session cookie automatically, so no credentials need to be copied. Any body from the `invalidBodies` table in `chat-route.test.ts` can be used instead of `{}`.
 
 ### Expected result
 
@@ -71,54 +82,22 @@ Status 400 with a readable, stable error message that does not reveal validation
 
 ### Actual result
 
-Status 400, but the error message was built by concatenating the schema's `fieldErrors` object into a string, so it read `[object Object]`.
+Status 400, but the error message contained `[object Object]` instead of readable text. (Record the exact line you see in the console here.)
 
 ### Root cause
 
-A Zod `fieldErrors` object was joined into a string without being serialized. Converting an object to a string in JavaScript produces `[object Object]`.
+A Zod `fieldErrors` object was joined into a string without being serialized. Converting an object to a string in JavaScript produces `[object Object]`, for example:
+
+```js
+const fieldErrors = { messages: ['Required'] };
+console.log(`Invalid request: ${fieldErrors}`); // Invalid request: [object Object]
+```
 
 ### Fix and verification
 
 - Fix: return a fixed message, `Invalid request body`. This is readable and avoids leaking the schema to callers.
-- Verification: the input-validation tests in `chat-route.test.ts` check that every invalid body returns 400 with `{ error: 'Invalid request body' }` (case CHAT-06).
+- Verification: the input-validation tests in `chat-route.test.ts` check that every invalid body returns 400 with `{ error: 'Invalid request body' }` (case CHAT-06). Running the console snippet above on the fixed version prints `400 { error: 'Invalid request body' }`.
 
 ### Note
 
 This is a low-severity, low-priority bug on purpose: it shows that severity and priority are different questions. A bug can be easy to fix and still not urgent.
-
----
-
-## BUG-003: Unreadable PDFs are reported as "Unsupported format"
-
-| Field                  | Details                                                                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                 | Open (needs a decision on the expected message)                                                                                             |
-| Severity (impact)      | Low: the upload is correctly rejected, but the user is told the wrong reason                                                                |
-| Priority (when to fix) | To be decided by the product owner                                                                                                          |
-| How it was found       | A unit test failed after the PDF parser was replaced. The failure message showed that a parsing error was displayed as "Unsupported format" |
-| Environment            | Code: `getFriendlyErrorMessage` in `lib/errorHandler.ts`, used by `uploadDocument` in `app/actions/upload.ts`                               |
-
-### Steps to reproduce
-
-1. Sign in.
-2. Upload a file named `broken.pdf` that starts with `%PDF-` (so it passes the header check) but has a damaged body.
-
-### Expected result
-
-A message that says the file could not be read (for example, "This PDF could not be read. Please check that the file is not damaged.").
-
-### Actual result
-
-The message is "Unsupported format. Currently only .pdf, .txt, and .md files are supported.", although the file is a PDF.
-
-### Root cause (suspected)
-
-`getFriendlyErrorMessage` maps any error message containing `Invalid PDF` to the "Unsupported format" text. A parser error about a damaged PDF contains those words, so it is shown as if the format were unsupported.
-
-### Decision needed
-
-The product owner needs to confirm the expected wording. Options: keep one generic message, or separate "unsupported format" from "file could not be read". Once decided, change the mapping and add a case to [test-cases.md](./test-cases.md). Until then, the current behavior (rejecting the file) is safe; only the message is misleading.
-
-### Related tests
-
-UP-07 covers that an unreadable file is rejected and nothing is stored. It does not check the wording of the message.
