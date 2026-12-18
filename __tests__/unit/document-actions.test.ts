@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
 
-// Hermetic tests for the document Server Actions: Supabase, Gemini, and the PDF parser are mocked.
+// Hermetic tests for the document Server Actions: Supabase, Gemini, and text extraction are mocked.
+// Text extraction itself (txt, md, pdf) is tested in extract-text.test.ts.
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   from: vi.fn(),
@@ -9,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   storageRemove: vi.fn(),
   embedContent: vi.fn(),
   revalidatePath: vi.fn(),
+  extractTextFromFile: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -20,14 +22,7 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('@/lib/gemini', () => ({ ai: { models: { embedContent: mocks.embedContent } } }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
-vi.mock('pdf-parse', () => ({
-  PDFParse: class {
-    async getText() {
-      return { text: 'text extracted from pdf' };
-    }
-    async destroy() {}
-  },
-}));
+vi.mock('@/lib/extract-text', () => ({ extractTextFromFile: mocks.extractTextFromFile }));
 
 import { uploadDocument, buildDocumentIndex, deleteDocuments } from '@/app/actions/upload';
 
@@ -75,6 +70,7 @@ beforeEach(() => {
   mocks.getUser.mockResolvedValue({ data: { user: USER }, error: null });
   mocks.storageUpload.mockResolvedValue({ data: { path: 'user-1/stored.txt' }, error: null });
   mocks.storageRemove.mockResolvedValue({ error: null });
+  mocks.extractTextFromFile.mockResolvedValue('hello world');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -105,13 +101,13 @@ describe('uploadDocument', () => {
       ['an unsupported extension', new File(['MZ binary'], 'tool.exe')],
       ['a .pdf file without the PDF header', new File(['plain text'], 'fake.pdf')],
       ['a text file with invalid UTF-8', new File([new Uint8Array([0xff, 0xfe, 0xfd])], 'bad.txt')],
-      ['a text file with only whitespace', new File([' \n\t '], 'blank.txt')],
     ];
 
     it.each(invalidFiles)('%s', async (_name, file) => {
       const result = await uploadDocument(null, formWith(file));
 
       expect(result.success).toBe(false);
+      expect(mocks.extractTextFromFile).not.toHaveBeenCalled();
       expect(mocks.storageUpload).not.toHaveBeenCalled();
       expect(mocks.from).not.toHaveBeenCalled();
     });
@@ -140,7 +136,8 @@ describe('uploadDocument', () => {
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/documents');
   });
 
-  it('extracts text from a PDF that has a valid header', async () => {
+  it('stores the text extracted from a PDF that has a valid header', async () => {
+    mocks.extractTextFromFile.mockResolvedValue('text extracted from pdf');
     const documents = builder({ data: { id: 'doc-2' }, error: null });
     tables({ documents });
 
@@ -150,9 +147,32 @@ describe('uploadDocument', () => {
     );
 
     expect(result).toMatchObject({ success: true, documentId: 'doc-2' });
+    expect(mocks.extractTextFromFile).toHaveBeenCalledWith('paper.pdf', expect.anything());
     expect(documents.insert).toHaveBeenCalledWith(
       expect.objectContaining({ raw_text: 'text extracted from pdf' })
     );
+  });
+
+  it('stores nothing when text extraction fails', async () => {
+    mocks.extractTextFromFile.mockRejectedValue(new Error('Invalid PDF structure'));
+
+    const result = await uploadDocument(
+      null,
+      formWith(new File(['%PDF-1.4 broken'], 'broken.pdf', { type: 'application/pdf' }))
+    );
+
+    expect(result.success).toBe(false);
+    expect(mocks.storageUpload).not.toHaveBeenCalled();
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('rejects a file whose extracted text is empty', async () => {
+    mocks.extractTextFromFile.mockResolvedValue('   ');
+
+    const result = await uploadDocument(null, formWith(new File(['hello'], 'notes.txt')));
+
+    expect(result).toEqual({ success: false, message: 'File content is empty' });
+    expect(mocks.storageUpload).not.toHaveBeenCalled();
   });
 
   it('does not create a record when the storage upload fails', async () => {

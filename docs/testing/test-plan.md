@@ -48,15 +48,16 @@ Principle: **use the smallest and fastest layer that can catch the risk.** Lower
 
 ### 3.1 Where the tests live
 
-| Location                                                                               | Contents                                                                        | Layer                                                    |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `__tests__/unit/`                                                                      | `chat-route.test.ts`, `document-actions.test.ts`, `retrieval-search.test.ts`    | Unit (Vitest). Every external service is mocked          |
-| `e2e/auth.setup.ts`                                                                    | Signs in once, saves the session, and runs the environment guard                | Playwright setup (not a test case)                       |
-| `e2e/auth.spec.ts`, `file-upload.spec.ts`, `chat.ui.spec.ts`, `data-isolation.spec.ts` | Sign-in, upload, chat UI with a mocked stream, data isolation between two users | E2E (Playwright, three browsers)                         |
-| `e2e/vector-search-contract.spec.ts`                                                   | `match_documents` against the real test database, no browser                    | Database contract test (the only integration-level test) |
-| `e2e/chat.real.spec.ts`                                                                | One run with real Gemini                                                        | Real-AI smoke test                                       |
+| Location                                                                               | Contents                                                                                                     | Layer                                           |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `__tests__/unit/`                                                                      | `chat-route.test.ts`, `document-actions.test.ts`, `retrieval-search.test.ts`                                 | Unit (Vitest). Every external service is mocked |
+| `e2e/auth.setup.ts`                                                                    | Signs in once, saves the session, and runs the environment guard                                             | Playwright setup (not a test case)              |
+| `e2e/auth.spec.ts`, `file-upload.spec.ts`, `chat.ui.spec.ts`, `data-isolation.spec.ts` | Sign-in, upload, chat UI with a mocked stream, data isolation between two users                              | E2E (Playwright, three browsers)                |
+| `e2e/vector-search-contract.spec.ts`                                                   | `match_documents` against the real test database, no browser                                                 | Database contract test (integration-level)      |
+| `e2e/rls-isolation.spec.ts`                                                            | Row Level Security on tables and storage, queried directly as User A and as a signed-out visitor, no browser | Database security test (integration-level)      |
+| `e2e/chat.real.spec.ts`                                                                | One run with real Gemini                                                                                     | Real-AI smoke test                              |
 
-**A note on terminology.** The tests in `__tests__/unit/` call route handlers and Server Actions directly, so each one exercises several modules together. They are still treated as unit tests because every external boundary (Supabase, Gemini, PDF parsing, `next/cache`) is mocked: they are fast, deterministic, and need no network or keys. The contract test is the integration-level test, because it talks to a real database.
+**A note on terminology.** The tests in `__tests__/unit/` call route handlers and Server Actions directly, so each one exercises several modules together. They are still treated as unit tests because every external boundary (Supabase, Gemini, PDF parsing, `next/cache`) is mocked: they are fast, deterministic, and need no network or keys. The contract test and the RLS test are the integration-level tests, because they talk to a real database.
 
 ## 4. Test environment
 
@@ -81,15 +82,15 @@ Principle: **use the smallest and fastest layer that can catch the risk.** Lower
 
 ## 6. Risks and priorities
 
-| Priority | Risk                                                   | Impact                            | Covered by                      |
-| -------- | ------------------------------------------------------ | --------------------------------- | ------------------------------- |
-| High     | A user sees another user's documents or search results | Data leak                         | RET-02, OWN-01, E2E-02, MAN-05  |
-| High     | Unauthenticated calls to the API                       | Unauthorized access               | AUTH-01                         |
-| High     | Tests connect to the production database               | Damage to real data               | Environment guard (section 4)   |
-| Medium   | Upload validation fails (size, encoding, fake files)   | Bad data, parsing errors          | UP-02, UP-03, UP-04             |
-| Medium   | Wrong retrieval results (threshold, ordering, limit)   | Irrelevant answers                | RET-01, RET-03                  |
-| Medium   | Main flow breaks in a specific browser or device       | Some users cannot use the product | UP-05, CHAT-02, CHAT-03, MAN-01 |
-| Low      | Layout and detail issues                               | User experience                   | MAN-02 to MAN-04                |
+| Priority | Risk                                                   | Impact                            | Covered by                                       |
+| -------- | ------------------------------------------------------ | --------------------------------- | ------------------------------------------------ |
+| High     | A user sees another user's documents or search results | Data leak                         | RET-02, OWN-01, RLS-01 to RLS-05, E2E-02, MAN-05 |
+| High     | Unauthenticated calls to the API                       | Unauthorized access               | AUTH-01                                          |
+| High     | Tests connect to the production database               | Damage to real data               | Environment guard (section 4)                    |
+| Medium   | Upload validation fails (size, encoding, fake files)   | Bad data, parsing errors          | UP-02, UP-03, UP-04                              |
+| Medium   | Wrong retrieval results (threshold, ordering, limit)   | Irrelevant answers                | RET-01, RET-03                                   |
+| Medium   | Main flow breaks in a specific browser or device       | Some users cannot use the product | UP-05, CHAT-02, CHAT-03, MAN-01                  |
+| Low      | Layout and detail issues                               | User experience                   | MAN-02 to MAN-04                                 |
 
 ## 7. Entry and exit criteria
 
@@ -125,4 +126,4 @@ Principle: **use the smallest and fastest layer that can catch the risk.** Lower
 - No single automated test drives the full UI path of uploading a document, waiting for indexing, and then asking about it. The pieces are covered separately (UP-05, CHAT-02 to CHAT-05), and the real-AI test seeds its own data.
 - Documents uploaded by the upload E2E test are not cleaned up, so the test account accumulates files over time.
 - The data-isolation E2E test checks one direction only (User B's file is not visible to User A) and only in the document list. Chat answers are not checked at E2E level; retrieval isolation is covered by the contract test (RET-02).
-- Row Level Security is verified only indirectly. No test queries the database or storage as User A with the public key to confirm that User B's rows and files are rejected.
+- The RLS test checks User A against User B and a signed-out visitor. It does not cover every policy (for example, each combination of role and operation) and does not run against production.
