@@ -216,6 +216,9 @@ npx supabase gen types typescript --project-id <your-project-ref-id> > types/dat
 
 ## Testing & Continuous Integration
 
+[![CI](https://github.com/yy933/Ask-my-notes/actions/workflows/ci.yml/badge.svg)](https://github.com/yy933/Ask-my-notes/actions/workflows/ci.yml)
+[![Playwright Tests](https://github.com/yy933/Ask-my-notes/actions/workflows/playwright.yml/badge.svg)](https://github.com/yy933/Ask-my-notes/actions/workflows/playwright.yml)
+
 Tests are layered so that each risk is caught by the smallest and fastest test that can catch it.
 The full test strategy, risk analysis, and test cases are documented in [`docs/testing/`](./docs/testing):
 
@@ -225,30 +228,31 @@ The full test strategy, risk analysis, and test cases are documented in [`docs/t
 
 ### Test layers
 
-| Layer                      | Tooling                 | Needs secrets?        | What it covers                                                                                                                                                                                                                                            |
-| -------------------------- | ----------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Unit tests**             | Vitest                  | No                    | Chat route (401, input validation, NDJSON streaming, source merging, error sanitization), vector retrieval, and the upload / index / delete Server Actions (file validation, ownership checks, cleanup). Supabase, Gemini, and the PDF parser are mocked. |
-| **Database contract test** | Playwright (no browser) | Test project          | The `match_documents` SQL function: similarity threshold, result limit, ordering, and per-user filtering. Uses hand-made vectors, so it is deterministic and does not call Gemini.                                                                        |
-| **E2E tests (mocked AI)**  | Playwright              | Test project          | Login, upload, the chat UI against a mocked stream, and multi-tenant data isolation with two users on three browsers (Chromium, Firefox, WebKit).                                                                                                         |
-| **Real-AI smoke test**     | Playwright (Chromium)   | Test project + Gemini | One run through embedding, retrieval, streaming answer, and source badges. Runs on `main` only.                                                                                                                                                           |
-| **Manual / exploratory**   | Human                   | Test project          | Layout on small screens, unusual operation orders, session handling. Charters are listed in the test cases document.                                                                                                                                      |
+| Layer                      | Tooling                 | Needs secrets?        | What it covers                                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | ----------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Unit tests**             | Vitest                  | No                    | Chat route (401, input validation, NDJSON streaming, source merging, error sanitization), vector retrieval, and the upload / index / delete Server Actions (file validation, ownership checks, cleanup). Supabase and Gemini are mocked, and text extraction (txt, md, PDF) has its own tests that run the real parser on in-memory files. |
+| **Database contract test** | Playwright (no browser) | Test project          | The `match_documents` SQL function: similarity threshold, result limit, ordering, and per-user filtering. Uses hand-made vectors, so it is deterministic and does not call Gemini.                                                                                                                                                         |
+| **E2E tests (mocked AI)**  | Playwright              | Test project          | Login, upload, the chat UI against a mocked stream, and multi-tenant data isolation with two users on three browsers (Chromium, Firefox, WebKit).                                                                                                                                                                                          |
+| **Real-AI smoke test**     | Playwright (Chromium)   | Test project + Gemini | One run through embedding, retrieval, streaming answer, and source badges. Runs on `main` only.                                                                                                                                                                                                                                            |
+| **Manual / exploratory**   | Human                   | Test project          | Layout on small screens, unusual operation orders, session handling. Charters are listed in the test cases document.                                                                                                                                                                                                                       |
 
 ### What is verified
 
-| Scenario                                                                                                                                      | Where it is tested     |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| Unauthenticated requests are rejected                                                                                                         | Unit (chat route)      |
-| Upload validation: size limit, file extension vs. content, UTF-8 validity, cleanup when a step fails                                          | Unit (Server Actions)  |
-| Users can only index or delete their own documents (batch delete is all-or-nothing)                                                           | Unit (Server Actions)  |
-| Vector search: threshold, limit, ordering, per-user filtering                                                                                 | Database contract test |
-| Chat streaming, source badges, error sanitization                                                                                             | Unit (chat route), E2E |
-| Upload of a small text file shows a success message                                                                                           | E2E                    |
-| Chat UI against a mocked stream: thinking indicator, streamed text, source badges, error messages                                             | E2E                    |
-| One user cannot see another user's documents in the list                                                                                      | E2E (two users)        |
-| One user's search never returns another user's chunks                                                                                         | Database contract test |
-| Row Level Security: a signed-in user or a signed-out visitor cannot read, change, or create another user's rows, or read or plant their files | Database security test |
-| Sign-in succeeds with valid credentials and shows an error for invalid ones                                                                   | E2E                    |
-| Real embedding and generation still work end to end                                                                                           | Real-AI smoke test     |
+| Scenario                                                                                                                                      | Where it is tested                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Unauthenticated requests are rejected                                                                                                         | Unit (chat route)                        |
+| Upload validation: size limit, file extension vs. content, UTF-8 validity, cleanup when a step fails                                          | Unit (Server Actions)                    |
+| Text extraction from .txt, .md, and PDF; unreadable files are rejected before anything is stored                                              | Unit (extraction module, Server Actions) |
+| Users can only index or delete their own documents (batch delete is all-or-nothing)                                                           | Unit (Server Actions)                    |
+| Vector search: threshold, limit, ordering, per-user filtering                                                                                 | Database contract test                   |
+| Chat streaming, source badges, error sanitization                                                                                             | Unit (chat route), E2E                   |
+| Upload of a small text file shows a success message                                                                                           | E2E                                      |
+| Chat UI against a mocked stream: thinking indicator, streamed text, source badges, error messages                                             | E2E                                      |
+| One user cannot see another user's documents in the list                                                                                      | E2E (two users)                          |
+| One user's search never returns another user's chunks                                                                                         | Database contract test                   |
+| Row Level Security: a signed-in user or a signed-out visitor cannot read, change, or create another user's rows, or read or plant their files | Database security test                   |
+| Sign-in succeeds with valid credentials and shows an error for invalid ones                                                                   | E2E                                      |
+| Real embedding and generation still work end to end                                                                                           | Real-AI smoke test                       |
 
 ### Workflows
 
