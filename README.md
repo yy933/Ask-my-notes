@@ -216,9 +216,6 @@ npx supabase gen types typescript --project-id <your-project-ref-id> > types/dat
 
 ## Testing & Continuous Integration
 
-[![CI](https://github.com/yy933/Ask-my-notes/actions/workflows/ci.yml/badge.svg)](https://github.com/yy933/Ask-my-notes/actions/workflows/ci.yml)
-[![Playwright Tests](https://github.com/yy933/Ask-my-notes/actions/workflows/playwright.yml/badge.svg)](https://github.com/yy933/Ask-my-notes/actions/workflows/playwright.yml)
-
 Tests are layered so that each risk is caught by the smallest and fastest test that can catch it.
 The full test strategy, risk analysis, and test cases are documented in [`docs/testing/`](./docs/testing):
 
